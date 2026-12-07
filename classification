@@ -1,0 +1,109 @@
+function applyScaleFactors(image) {
+  var opticalBands = image.select('SR_B.').multiply(0.0000275).add(-0.2);
+  //var thermalBands = image.select('ST_B.*').multiply(0.00341802)
+                            //.add(149.0);
+  return image.addBands(opticalBands, null, true);
+              //.addBands(thermalBands, null, true);
+}
+
+var visualization = {
+  bands: ['SR_B4', 'SR_B3', 'SR_B2'],
+  min: 0.0,
+  max: 0.3,
+};
+
+var bands = ["SR_B2","SR_B3","SR_B4","SR_B5","SR_B6","SR_B7"];
+var input_img = ee.ImageCollection('LANDSAT/LC08/C02/T1_L2')
+              .filter(ee.Filter.bounds(geometry))
+              .filterDate('2018-03-01', '2018-03-31')
+              .map(applyScaleFactors)
+              .first()
+              .clip(geometry);
+
+Map.addLayer(input_img, visualization,'Landsat 8');
+
+// Overlay the points on the imagery to get training.
+var landcover_merge = nonveg.merge(water).merge(veg);
+print(landcover_merge, 'landcover');
+
+var training = input_img.sampleRegions({
+  collection: landcover_merge, 
+  properties: ['landcover'], 
+  scale: 30
+});
+/*
+// Train a CART classifier with default parameters.
+var trained = ee.Classifier.smileCart().train(training, 'landcover', bands);
+
+// Classify the image with the same bands used for training.
+var classified = input_img.select(bands).classify(trained);
+
+// Display the inputs and the results.
+Map.addLayer(input_img,
+             {bands: ['SR_B4', 'SR_B3', 'SR_B2'], min: 0, max: 0.25},
+             'image');
+Map.addLayer(classified,
+             {min: 1, max: 3, palette: ['blue', 'green', 'gray']},
+             'cart classification');
+
+var polygons = nonveg_svm.merge(water_svm).merge(veg_svm);
+// Get the values for all pixels in each polygon in the training.
+var training = input_img.sampleRegions({
+  // Get the sample from the polygons FeatureCollection.
+  collection: polygons,
+  // Keep this list of properties from the polygons.
+  properties: ['lulc'],
+  // Set the scale to get Landsat pixels in the polygons.
+  scale: 30
+});
+
+// Create an SVM classifier with custom parameters.
+var classifier_svm = ee.Classifier.libsvm({
+  kernelType: 'RBF',
+  gamma: 0.5,
+  cost: 10
+});
+
+// Train the classifier.
+var trained_svm = classifier_svm.train(training, 'lulc', bands);
+
+// Classify the image.
+var classified_svm = input_img.classify(trained_svm);
+
+Map.addLayer(classified_svm,
+             {min: 1, max: 3, palette: ['blue', 'green', 'gray']},
+             'svm classification');
+             
+// Sample the input imagery to get a FeatureCollection of training data.
+var training = input_img.sampleRegions({
+  collection: landcover_merge, 
+  properties: ['landcover'], 
+  scale: 30
+});
+*/
+// Make a Random Forest classifier and train it.
+var classifier_rf = ee.Classifier.smileRandomForest(10)
+    .train({
+      features: training,
+      classProperty: 'landcover',
+      inputProperties: bands
+    });
+
+// Classify the input imagery.
+var classified_rf = input_img.classify(classifier_rf);
+Map.addLayer(classified_rf,
+             {min: 1, max: 3, palette: ['blue', 'green', 'gray']},
+             'rf classification');
+Map.centerObject(geometry);
+
+/*
+Export.image.toDrive({
+image: output,
+description: 'l8image_alishan',
+region: Ali_geo,
+folder: "RS_lab_2022",
+scale: 30,
+crs:"EPSG: 3826",
+maxPixels: 1e13
+});
+*/
